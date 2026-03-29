@@ -1,0 +1,68 @@
+// 1. Customer Summary Table
+// Aggregates total sales per unique customer to establish a base for tiering.
+Customer_sum = 
+ADDCOLUMNS(
+    VALUES('train'[Customer Name]),
+    "Total spent by Customer", CALCULATE(SUM('train'[Sales]))
+)
+
+// 2. Extreme Spenders Table (Max & Min)
+// Identifies the single highest and lowest spending customers, including their purchase frequency.
+MxLeast_customer_identity = 
+VAR SummaryTable = ADDCOLUMNS(
+    VALUES('train'[Customer Name]), // Taking Values of all customer names and dropping duplicated values
+    "Total Sales", CALCULATE(SUM('train'[Sales])),
+    "Total Purchases", CALCULATE(DISTINCTCOUNT('train'[Order ID])) // Counting unique order IDs to find purchase frequency
+)
+
+VAR SummarywithTier = ADDCOLUMNS( 
+    SummaryTable,
+    "Customer Tier",
+    SWITCH(
+        TRUE(),
+        [Total Sales] >= 10000000, "King",
+        [Total Sales] >= 5000000, "Loyal",
+        "Occasional" // Default condition
+    )
+)
+
+VAR max_customer = TOPN(1, SummarywithTier, [Total Sales], DESC) 
+VAR least_customer = TOPN(1, SummarywithTier, [Total Sales], ASC)
+
+RETURN
+    UNION(max_customer, least_customer)
+
+    // 1. Customer Tier Classification
+Customer_Tier = 
+SWITCH(
+    TRUE(),
+    Customer_sum[Total spent by Customer] >= 10000000, "King Customer",
+    Customer_sum[Total spent by Customer] >= 5000000, "Loyal Customer",
+    "Occasional Customer"
+)
+
+// 2. Recency: Last Purchase Date
+Last Purchase Time = 
+CALCULATE(MAX('train'[Order Date]))
+
+// 3. Churn Risk Assessment
+// Calculates the days since the customer's last purchase against the most recent date in the dataset.
+Purch_risk = 
+VAR MaxDatasetTime = MAXX(ALL('train'), 'train'[Order Date])
+VAR DaysSinceLastPurchase = DATEDIFF([Last Purchase Time], MaxDatasetTime, DAY)
+
+RETURN
+SWITCH(
+    TRUE(),
+    DaysSinceLastPurchase <= 30, "Active user",
+    DaysSinceLastPurchase <= 90, "Risky user",
+    "Churned"
+)
+
+// 1. Average Order Value (AOV)
+Avg Order Value = 
+DIVIDE(
+    SUM('train'[Sales]), 
+    DISTINCTCOUNT('train'[Sales]), 
+    0
+)
